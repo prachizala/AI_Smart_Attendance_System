@@ -2,15 +2,15 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { User, AlertCircle, Info, Sparkles, XCircle, X } from 'lucide-react';
+import { User, AlertCircle, Info, XCircle, X } from 'lucide-react';
 import PasswordInput from '../components/PasswordInput';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageSelector from '../components/LanguageSelector';
 import BrandLogo from '../components/BrandLogo';
 
 export default function LoginPage() {
-  const [identifier, setIdentifier] = useState('ADMIN01');
-  const [password, setPassword] = useState('trial123');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [popupError, setPopupError] = useState(null); // { title: string, message: string, type: string }
@@ -67,7 +67,7 @@ export default function LoginPage() {
         type = 'server';
       } else if (lower.includes('password') || lower.includes('incorrect password')) {
         title = t('wrongPasswordTitle');
-        message = 'Incorrect password. Default administrator password is: trial123';
+        message = t('wrongPasswordMsg');
         type = 'password';
       } else if (
         lower.includes('invalid employee id') || 
@@ -75,7 +75,7 @@ export default function LoginPage() {
         lower.includes('identifier')
       ) {
         title = t('invalidIdTitle');
-        message = 'No administrator account found with this ID. Use ADMIN01 or admin.';
+        message = t('invalidIdMsg');
         type = 'identifier';
       } else if (lower.includes('access denied') || lower.includes('administrator role required') || lower.includes('employee accounts cannot access')) {
         title = t('accessDeniedTitle');
@@ -168,19 +168,6 @@ export default function LoginPage() {
 
               {/* Action Buttons */}
               <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIdentifier('ADMIN01');
-                    setPassword('trial123');
-                    setPopupError(null);
-                    setErrorMessage('');
-                  }}
-                  className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-600/25 transition cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>Use Demo Admin (ADMIN01 / trial123)</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setPopupError(null)}
@@ -278,26 +265,6 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
-
-            {/* Helper Notice & 1-Click Demo Auto-fill */}
-            <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800/80 text-center space-y-2">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                {t('standardDemoAdmin')} <code className="text-indigo-600 dark:text-indigo-400 font-bold font-mono">ADMIN01</code> &bull; Password: <code className="text-indigo-600 dark:text-indigo-400 font-bold font-mono">trial123</code>
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setIdentifier('ADMIN01');
-                  setPassword('trial123');
-                  setErrorMessage('');
-                  setPopupError(null);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 transition cursor-pointer"
-              >
-                <Sparkles className="w-3 h-3 text-indigo-500" />
-                <span>{t('quickFillDemo')}</span>
-              </button>
-            </div>
           </div>
         </div>
       </main>

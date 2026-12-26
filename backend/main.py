@@ -58,36 +58,47 @@ from auth import (
 )
 
 
-# Automatic First-Boot Seeding (Only creates initial admin if database has zero admins; never overwrites existing passwords)
+# Automatic First-Boot Seeding (Ensures configured admin email exists as admin; never overwrites existing passwords)
 def _ensure_initial_seed():
     try:
         from database import SessionLocal
         db = SessionLocal()
         try:
-            admin_count = db.query(models.User).filter(models.User.role == "admin").count()
-            if admin_count == 0:
-                admin_emp_id = os.getenv("ADMIN_EMPLOYEE_ID", "ADMIN01").upper()
-                admin_email = os.getenv("ADMIN_EMAIL", "hod@college.edu").lower()
-                admin_name = os.getenv("ADMIN_FULL_NAME", "System Administrator")
-                admin_pwd = os.getenv("ADMIN_PASSWORD", os.getenv("DEMO_ADMIN_PASSWORD", "trial123"))
+            admin_emp_id = os.getenv("ADMIN_EMPLOYEE_ID", "ADMIN01").strip().upper()
+            admin_email = os.getenv("ADMIN_EMAIL", "prachizala2003@gmail.com").strip().lower()
+            admin_name = os.getenv("ADMIN_FULL_NAME", "Prachi Zala")
+            admin_pwd = os.getenv("ADMIN_PASSWORD", os.getenv("DEMO_ADMIN_PASSWORD", "trial123"))
 
-                existing_admin = db.query(models.User).filter(
-                    (models.User.employee_id == admin_emp_id) | (models.User.email == admin_email)
-                ).first()
-                if not existing_admin:
-                    db.add(models.User(
-                        employee_id=admin_emp_id,
-                        full_name=admin_name,
-                        email=admin_email,
-                        hashed_password=get_password_hash(admin_pwd),
-                        phone="9825100001",
-                        department="Administration",
-                        designation="Administrator",
-                        role="admin",
-                        base_salary=85000.0,
-                        is_active=True
-                    ))
+            existing_by_email = db.query(models.User).filter(models.User.email == admin_email).first()
+            if existing_by_email:
+                changed = False
+                if existing_by_email.role != "admin":
+                    existing_by_email.role = "admin"
+                    changed = True
+                if not existing_by_email.is_active:
+                    existing_by_email.is_active = True
+                    changed = True
+                if changed:
                     db.commit()
+                return
+
+            chosen_emp_id = admin_emp_id
+            if db.query(models.User).filter(models.User.employee_id == chosen_emp_id).first():
+                chosen_emp_id = "ADMIN_PRACHI"
+            if not db.query(models.User).filter(models.User.employee_id == chosen_emp_id).first():
+                db.add(models.User(
+                    employee_id=chosen_emp_id,
+                    full_name=admin_name,
+                    email=admin_email,
+                    hashed_password=get_password_hash(admin_pwd),
+                    phone="9825100001",
+                    department="Administration",
+                    designation="Administrator",
+                    role="admin",
+                    base_salary=85000.0,
+                    is_active=True
+                ))
+                db.commit()
         except Exception:
             db.rollback()
         finally:
@@ -171,6 +182,16 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     identifier: str = Field(..., description="Employee ID or Email", json_schema_extra={"example": "EMP001"})
     password: str = Field(..., json_schema_extra={"example": "Prachi@123"})
+
+
+class SelfRegisterPayload(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=6)
+    employee_id: Optional[str] = None
+    phone: Optional[str] = None
+    department: Optional[str] = "General"
+    designation: Optional[str] = "Employee"
 
 
 class UserResponse(BaseModel):
@@ -306,6 +327,76 @@ def register(
     return _format_user(new_user)
 
 
+def _generate_next_employee_id(db: Session) -> str:
+    existing_ids = [row[0] for row in db.query(models.User.employee_id).all() if row[0]]
+    max_num = 0
+    for eid in existing_ids:
+        upper = eid.upper()
+        if upper.startswith("EMP") and upper[3:].isdigit():
+            max_num = max(max_num, int(upper[3:]))
+    candidate_num = max_num + 1
+    while True:
+        candidate = f"EMP{candidate_num:03d}"
+        if not db.query(models.User).filter(models.User.employee_id == candidate).first():
+            return candidate
+        candidate_num += 1
+
+
+@app.post("/api/auth/self-register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED, tags=["Auth"])
+@app.post("/auth/self-register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED, tags=["Auth"])
+def self_register_employee(
+    payload: SelfRegisterPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    Allows an employee to self-register their own account (always created as role='employee').
+    Generates an Employee ID automatically if omitted.
+    """
+    email_norm = payload.email.strip().lower()
+    _check_login_rate_limit(request, f"register:{email_norm}")
+
+    if db.query(models.User).filter(models.User.email == email_norm).first():
+        raise HTTPException(
+            status_code=400,
+            detail="Email already registered. Please sign in with your password."
+        )
+
+    raw_emp_id = (payload.employee_id or "").strip().upper()
+    if raw_emp_id:
+        if db.query(models.User).filter(models.User.employee_id == raw_emp_id).first():
+            raise HTTPException(
+                status_code=400,
+                detail="Employee ID already exists. Leave blank to auto-generate or pick another ID."
+            )
+        emp_id = raw_emp_id
+    else:
+        emp_id = _generate_next_employee_id(db)
+
+    new_user = models.User(
+        employee_id=emp_id,
+        full_name=payload.full_name.strip(),
+        email=email_norm,
+        phone=payload.phone.strip() if payload.phone else None,
+        department=(payload.department or "General").strip(),
+        designation=(payload.designation or "Employee").strip(),
+        hashed_password=get_password_hash(payload.password),
+        role="employee",
+        base_salary=30000.0,
+        is_active=True
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    token = create_token({"sub": str(new_user.id), "role": new_user.role})
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        user=_format_user(new_user)
+    )
+
+
 @app.get("/api/auth/me", response_model=UserResponse, tags=["Auth"])
 def get_my_profile(current_user: models.User = Depends(get_current_user)):
     """Returns profile information for the currently authenticated user."""
@@ -313,58 +404,45 @@ def get_my_profile(current_user: models.User = Depends(get_current_user)):
 
 
 def seed_default_users(db: Session) -> int:
-    """Populates essential production demo users on fresh database startup."""
+    """Populates primary admin account (and optional demo users if AUTO_SEED_DEMO_USERS=true)."""
     if db.query(models.User).count() > 0:
         return 0
 
+    admin_email = os.getenv("ADMIN_EMAIL", "prachizala2003@gmail.com").strip().lower()
+    admin_pwd = os.getenv("ADMIN_PASSWORD", os.getenv("DEMO_ADMIN_PASSWORD", "trial123"))
     admin = models.User(
-        employee_id="ADMIN01",
-        full_name="Dr. S. K. Kulkarni (HOD)",
-        email="hod@college.edu",
+        employee_id=os.getenv("ADMIN_EMPLOYEE_ID", "ADMIN01").strip().upper(),
+        full_name=os.getenv("ADMIN_FULL_NAME", "Prachi Zala"),
+        email=admin_email,
         phone="9825100001",
         department="Administration",
-        designation="HOD & Professor",
-        hashed_password=get_password_hash("trial123"),
+        designation="Administrator",
+        hashed_password=get_password_hash(admin_pwd),
         role="admin",
         base_salary=85000.0,
         is_active=True
     )
     db.add(admin)
 
-    emp1 = models.User(
-        employee_id="EMP001",
-        full_name="Zala Prachi",
-        email="prachizala2003@gmail.com",
-        phone="7698951982",
-        department="Computer Applications",
-        designation="Software Engineer",
-        hashed_password=get_password_hash("trial123"),
-        role="employee",
-        base_salary=45000.0,
-        is_active=True
-    )
-    db.add(emp1)
-
-    demo_names = [
-        ("EMP002", "Aarav Patel", "aarav.patel@college.edu"),
-        ("EMP003", "Priya Sharma", "priya.sharma@college.edu"),
-        ("EMP004", "Rohan Mehta", "rohan.mehta@college.edu"),
-        ("EMP005", "Ananya Iyer", "ananya.iyer@college.edu"),
-        ("EMP006", "Vikram Singh", "vikram.singh@college.edu"),
-    ]
-    for eid, name, mail in demo_names:
-        db.add(models.User(
-            employee_id=eid,
-            full_name=name,
-            email=mail,
-            phone="9825100099",
-            department="Computer Applications",
-            designation="Faculty & Researcher",
-            hashed_password=get_password_hash("trial123"),
-            role="employee",
-            base_salary=42000.0,
-            is_active=True
-        ))
+    if os.getenv("AUTO_SEED_DEMO_USERS", "false").lower() == "true":
+        demo_names = [
+            ("EMP001", "Aarav Patel", "aarav.patel@college.edu"),
+            ("EMP002", "Priya Sharma", "priya.sharma@college.edu"),
+            ("EMP003", "Rohan Mehta", "rohan.mehta@college.edu"),
+        ]
+        for eid, name, mail in demo_names:
+            db.add(models.User(
+                employee_id=eid,
+                full_name=name,
+                email=mail,
+                phone="9825100099",
+                department="Computer Applications",
+                designation="Employee",
+                hashed_password=get_password_hash("trial123"),
+                role="employee",
+                base_salary=42000.0,
+                is_active=True
+            ))
 
     db.commit()
     return db.query(models.User).count()

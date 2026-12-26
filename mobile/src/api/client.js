@@ -46,6 +46,10 @@ export const api = {
     const res = await apiClient.post('/api/auth/login', { identifier, password });
     return res.data;
   },
+  selfRegister: async (payload) => {
+    const res = await apiClient.post('/api/auth/self-register', payload);
+    return res.data;
+  },
   getProfile: async () => {
     const res = await apiClient.get('/api/auth/me');
     return res.data;

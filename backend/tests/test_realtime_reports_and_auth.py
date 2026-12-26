@@ -185,3 +185,55 @@ def test_system_config_endpoint():
     assert "office_longitude" in cfg
     assert "allowed_radius_meters" in cfg
     assert cfg["database_backend"] in ("sqlite", "postgresql")
+
+
+def test_employee_self_registration_and_login():
+    uid = uuid.uuid4().hex[:6].lower()
+    email = f"self_{uid}@company.com"
+
+    # Public self-registration without employee_id auto-generates EMPxxx and forces role='employee'
+    reg_res = client.post(
+        "/api/auth/self-register",
+        json={
+            "full_name": "Self Registered Employee",
+            "email": email,
+            "password": "MySelfPass!123",
+            "role": "admin",  # Must be ignored; always employee
+        },
+    )
+    assert reg_res.status_code == 201
+    body = reg_res.json()
+    assert body["user"]["email"] == email
+    assert body["user"]["role"] == "employee"
+    assert body["user"]["employee_id"].startswith("EMP")
+
+    # Duplicate email must be rejected
+    dup_res = client.post(
+        "/api/auth/self-register",
+        json={
+            "full_name": "Duplicate Employee",
+            "email": email,
+            "password": "MySelfPass!123",
+        },
+    )
+    assert dup_res.status_code == 400
+
+    # Newly self-registered employee can log in with email and password
+    login_res = client.post(
+        "/api/auth/login",
+        json={"identifier": email, "password": "MySelfPass!123"},
+    )
+    assert login_res.status_code == 200
+    assert login_res.json()["user"]["employee_id"] == body["user"]["employee_id"]
+
+
+def test_prachi_admin_ensured_on_seed():
+    _ensure_initial_seed()
+    db = SessionLocal()
+    try:
+        prachi = db.query(models.User).filter(models.User.email == "prachizala2003@gmail.com").first()
+        assert prachi is not None
+        assert prachi.role == "admin"
+        assert prachi.is_active is True
+    finally:
+        db.close()

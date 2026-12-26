@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -23,13 +23,16 @@ import {
   Lock,
   XCircle,
   AlertCircle,
-  Fingerprint
+  Fingerprint,
+  Mail,
+  Phone,
+  BadgeCheck
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import LanguageSelector from '../components/LanguageSelector';
-import { setCustomBaseUrl, DEFAULT_API_BASE_URL } from '../api/client';
+import { api, setCustomBaseUrl, DEFAULT_API_BASE_URL } from '../api/client';
 import PasswordInput from '../components/PasswordInput';
 import { checkBiometricSupport, authenticateWithBiometrics, saveBiometricCredentials, getBiometricCredentials } from '../utils/biometrics';
 
@@ -38,8 +41,17 @@ export default function LoginScreen() {
   const { colors, isDark, toggleTheme } = useTheme();
   const { t } = useLanguage();
 
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regEmpId, setRegEmpId] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [successMsg, setSuccessMsg] = useState('');
   const [serverUrl, setServerUrl] = useState(DEFAULT_API_BASE_URL);
   const [error, setError] = useState('');
   const [modalError, setModalError] = useState(null); // { title: string, message: string }
@@ -102,6 +114,7 @@ export default function LoginScreen() {
 
   const handleLogin = async () => {
     setError('');
+    setSuccessMsg('');
     setModalError(null);
 
     if (!identifier.trim() || !password.trim()) {
@@ -150,6 +163,66 @@ export default function LoginScreen() {
         message: userFriendlyMsg,
       });
       Alert.alert(title, userFriendlyMsg, [{ text: 'OK', onPress: () => {} }]);
+    }
+  };
+
+  const handleRegister = async () => {
+    setError('');
+    setSuccessMsg('');
+    setModalError(null);
+
+    if (!fullName.trim() || !regEmail.trim() || !regPassword) {
+      const msg = 'Please enter Full Name, Email ID, and Password.';
+      setError(msg);
+      Alert.alert('Missing Details', msg);
+      return;
+    }
+    if (regPassword.length < 6) {
+      const msg = 'Password must be at least 6 characters.';
+      setError(msg);
+      Alert.alert('Weak Password', msg);
+      return;
+    }
+    if (regPassword !== regConfirmPassword) {
+      const msg = 'Passwords do not match.';
+      setError(msg);
+      Alert.alert('Password Mismatch', msg);
+      return;
+    }
+
+    setIsRegistering(true);
+    try {
+      setCustomBaseUrl(serverUrl);
+      const data = await api.selfRegister({
+        full_name: fullName.trim(),
+        email: regEmail.trim().toLowerCase(),
+        password: regPassword,
+        employee_id: regEmpId.trim() ? regEmpId.trim().toUpperCase() : undefined,
+        phone: regPhone.trim() ? regPhone.trim() : undefined,
+      });
+
+      const createdId = data?.user?.employee_id || '';
+      const createdEmail = data?.user?.email || regEmail.trim().toLowerCase();
+      const msg = `Account created! Your Employee ID is ${createdId}. Please sign in with your Email and Password.`;
+
+      setIdentifier(createdEmail);
+      setPassword('');
+      setFullName('');
+      setRegEmail('');
+      setRegEmpId('');
+      setRegPhone('');
+      setRegPassword('');
+      setRegConfirmPassword('');
+      setMode('login');
+      setSuccessMsg(msg);
+      Alert.alert('Registration Successful', msg);
+    } catch (err) {
+      const msg = err.response?.data?.detail || err.message || 'Registration failed.';
+      setError(msg);
+      setModalError({ title: 'Registration Failed', message: msg });
+      Alert.alert('Registration Failed', msg);
+    } finally {
+      setIsRegistering(false);
     }
   };
 
@@ -224,6 +297,40 @@ export default function LoginScreen() {
             <Text style={styles.subtitle}>{t('appSubtitle')}</Text>
           </View>
 
+          {/* Mode Toggle: Sign In vs Self-Register */}
+          <View style={styles.modeSwitch}>
+            <TouchableOpacity
+              style={[styles.modeBtn, mode === 'login' && styles.modeBtnActive]}
+              onPress={() => {
+                setMode('login');
+                setError('');
+              }}
+            >
+              <Text style={[styles.modeBtnText, mode === 'login' && styles.modeBtnTextActive]}>
+                Sign In
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modeBtn, mode === 'register' && styles.modeBtnActive]}
+              onPress={() => {
+                setMode('register');
+                setError('');
+                setSuccessMsg('');
+              }}
+            >
+              <Text style={[styles.modeBtnText, mode === 'register' && styles.modeBtnTextActive]}>
+                Register ID
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Success Notice */}
+          {successMsg ? (
+            <View style={styles.successBox}>
+              <Text style={styles.successText}>{successMsg}</Text>
+            </View>
+          ) : null}
+
           {/* Error Notice */}
           {error ? (
             <View style={styles.errorBox}>
@@ -232,6 +339,7 @@ export default function LoginScreen() {
           ) : null}
 
           {/* Form */}
+          {mode === 'login' ? (
           <View style={styles.form}>
             {/* Employee ID Input */}
             <View style={styles.inputGroup}>
@@ -242,7 +350,7 @@ export default function LoginScreen() {
                 </View>
                 <TextInput
                   style={styles.input}
-                  placeholder="e.g. EMP001"
+                  placeholder="Enter your Email or Employee ID"
                   placeholderTextColor={colors.textMuted}
                   value={identifier}
                   onChangeText={setIdentifier}
@@ -271,7 +379,7 @@ export default function LoginScreen() {
             >
               <Server size={13} color={colors.primary} />
               <Text style={styles.configToggleText}>
-                {showConfig ? 'Hide Server URL Settings' : 'Configure Server IP for Demo'}
+                {showConfig ? 'Hide Server URL Settings' : 'Configure Server URL'}
               </Text>
             </TouchableOpacity>
 
@@ -319,6 +427,112 @@ export default function LoginScreen() {
               </TouchableOpacity>
             )}
           </View>
+          ) : (
+          <View style={styles.form}>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Full Name</Text>
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconContainer}>
+                  <User size={18} color={colors.textSecondary} />
+                </View>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your full name"
+                  placeholderTextColor={colors.textMuted}
+                  value={fullName}
+                  onChangeText={setFullName}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Email ID</Text>
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconContainer}>
+                  <Mail size={18} color={colors.textSecondary} />
+                </View>
+                <TextInput
+                  style={styles.input}
+                  placeholder="you@example.com"
+                  placeholderTextColor={colors.textMuted}
+                  value={regEmail}
+                  onChangeText={setRegEmail}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Employee ID (Optional)</Text>
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconContainer}>
+                  <BadgeCheck size={18} color={colors.textSecondary} />
+                </View>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Leave blank to auto-generate (e.g. EMP001)"
+                  placeholderTextColor={colors.textMuted}
+                  value={regEmpId}
+                  onChangeText={setRegEmpId}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Phone Number (Optional)</Text>
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconContainer}>
+                  <Phone size={18} color={colors.textSecondary} />
+                </View>
+                <TextInput
+                  style={styles.input}
+                  placeholder="10-digit mobile number"
+                  placeholderTextColor={colors.textMuted}
+                  value={regPhone}
+                  onChangeText={setRegPhone}
+                  keyboardType="phone-pad"
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Create Password</Text>
+              <PasswordInput
+                placeholder="Minimum 6 characters"
+                placeholderTextColor={colors.textMuted}
+                value={regPassword}
+                onChangeText={setRegPassword}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Confirm Password</Text>
+              <PasswordInput
+                placeholder="Re-enter password"
+                placeholderTextColor={colors.textMuted}
+                value={regConfirmPassword}
+                onChangeText={setRegConfirmPassword}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.button, isRegistering && styles.buttonDisabled]}
+              onPress={handleRegister}
+              disabled={isRegistering}
+              activeOpacity={0.9}
+            >
+              {isRegistering ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.buttonText}>Create My Employee ID</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+          )}
 
           {/* Footer Context */}
           <View style={styles.footer}>
@@ -439,6 +653,47 @@ const createStyles = (colors, isDark) =>
       borderRadius: 16,
       padding: 14,
       marginBottom: 20,
+    },
+    successBox: {
+      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(16, 185, 129, 0.4)',
+      borderRadius: 16,
+      padding: 14,
+      marginBottom: 16,
+    },
+    successText: {
+      color: '#10B981',
+      fontSize: 12,
+      lineHeight: 17,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    modeSwitch: {
+      flexDirection: 'row',
+      backgroundColor: colors.inputBg,
+      borderRadius: 14,
+      padding: 4,
+      borderWidth: 1,
+      borderColor: colors.border,
+      marginBottom: 18,
+    },
+    modeBtn: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: 10,
+      alignItems: 'center',
+    },
+    modeBtnActive: {
+      backgroundColor: colors.primaryDark || colors.primary,
+    },
+    modeBtnText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.textSecondary,
+    },
+    modeBtnTextActive: {
+      color: '#FFFFFF',
     },
     errorText: {
       color: colors.dangerText,

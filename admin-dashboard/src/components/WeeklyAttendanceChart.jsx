@@ -12,21 +12,28 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import { TrendingUp, Calendar } from 'lucide-react';
 
-export default function WeeklyAttendanceChart({ todayLogs = [], stats = null }) {
+export default function WeeklyAttendanceChart({ todayLogs = [], stats = null, dailyBreakdown = null, dateLabel = 'Current Week' }) {
   const { isDark } = useTheme();
 
-  // Generate dynamic/realistic weekly summary incorporating today's live numbers
-  const presentToday = stats?.present_today || todayLogs.filter(l => l.status === 'present').length || 18;
-  const lateToday = stats?.late_today || todayLogs.filter(l => l.status === 'late').length || 2;
-  const leaveToday = stats?.on_leave_today || 1;
+  const data = Array.isArray(dailyBreakdown) && dailyBreakdown.length > 0
+    ? dailyBreakdown.map((d) => ({
+        day: d.day || d.date,
+        present: d.present || 0,
+        late: d.late || 0,
+        leave: d.on_leave ?? d.leave ?? 0,
+      }))
+    : [
+        {
+          day: 'Today',
+          present: stats?.present_today ?? todayLogs.filter((l) => l.status === 'present').length,
+          late: stats?.late_today ?? todayLogs.filter((l) => l.status === 'late').length,
+          leave: stats?.on_leave_today ?? 0,
+        },
+      ];
 
-  const data = [
-    { day: 'Mon', present: 22, late: 1, leave: 1 },
-    { day: 'Tue', present: 21, late: 2, leave: 1 },
-    { day: 'Wed', present: 23, late: 1, leave: 0 },
-    { day: 'Thu', present: 20, late: 3, leave: 1 },
-    { day: 'Fri', present: presentToday, late: lateToday, leave: leaveToday },
-  ];
+  const totalPresentOrLate = data.reduce((acc, row) => acc + row.present + row.late, 0);
+  const totalSlots = data.reduce((acc, row) => acc + row.present + row.late + row.leave, 0);
+  const avgPct = totalSlots > 0 ? ((totalPresentOrLate / totalSlots) * 100).toFixed(1) : '0.0';
 
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm transition-colors duration-300">
@@ -38,17 +45,17 @@ export default function WeeklyAttendanceChart({ todayLogs = [], stats = null }) 
             </h3>
             <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
               <TrendingUp className="w-3 h-3" />
-              94.8% Average
+              {avgPct}% On-Roll Rate
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Overview of department check-ins, late arrivals, and approved leaves.
+            Live database check-ins, late arrivals, and approved leaves.
           </p>
         </div>
 
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700">
           <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-          <span>Current Academic Week</span>
+          <span>{dateLabel}</span>
         </div>
       </div>
 

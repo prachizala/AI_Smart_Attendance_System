@@ -8,6 +8,7 @@ import EmployeesPage from './pages/EmployeesPage';
 import LeavesPage from './pages/LeavesPage';
 import PayrollPage from './pages/PayrollPage';
 import HRIntelligencePage from './pages/HRIntelligencePage';
+import WeeklyReportsPage from './pages/WeeklyReportsPage';
 import LoginPage from './pages/LoginPage';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -26,6 +27,7 @@ function AdminWorkspaceLayout() {
 
   // Determine active tab from URL path
   const getTabFromPath = (path) => {
+    if (path.startsWith('/weekly-reports')) return 'weekly-reports';
     if (path.startsWith('/employees')) return 'employees';
     if (path.startsWith('/leaves')) return 'leaves';
     if (path.startsWith('/payroll')) return 'payroll';
@@ -37,6 +39,9 @@ function AdminWorkspaceLayout() {
 
   const handleTabChange = (tabId) => {
     switch (tabId) {
+      case 'weekly-reports':
+        navigate('/weekly-reports');
+        break;
       case 'employees':
         navigate('/employees');
         break;
@@ -126,6 +131,7 @@ function AdminWorkspaceLayout() {
         {/* View Port Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {activeTab === 'dashboard' && <AdminDashboard />}
+          {activeTab === 'weekly-reports' && <WeeklyReportsPage />}
           {activeTab === 'employees' && (
             <EmployeesPage employees={employees} onReload={loadData} />
           )}
@@ -171,6 +177,14 @@ export default function App() {
           />
           <Route
             path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <AdminWorkspaceLayout />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/weekly-reports"
             element={
               <ProtectedRoute>
                 <AdminWorkspaceLayout />

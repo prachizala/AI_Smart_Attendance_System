@@ -17,10 +17,11 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../api/client';
 
-// Target Headquarters: SBS Shanti Business School, Shela, Ahmedabad, Gujarat 380058
-const OFFICE_LAT = 23.002217;
-const OFFICE_LON = 72.455763;
-const GEOFENCE_RADIUS = 100.0; // Allowed radius in meters
+// Default HQ Coordinates (overridden dynamically by /api/system/config)
+const DEFAULT_OFFICE_LAT = Number(process.env.EXPO_PUBLIC_OFFICE_LAT || 23.002217);
+const DEFAULT_OFFICE_LON = Number(process.env.EXPO_PUBLIC_OFFICE_LON || 72.455763);
+const DEFAULT_GEOFENCE_RADIUS = Number(process.env.EXPO_PUBLIC_GEOFENCE_RADIUS_M || 100.0);
+const ENABLE_DEMO_GPS = process.env.EXPO_PUBLIC_ENABLE_DEMO_GPS === 'true';
 
 export default function HomeScreen({ navigation }) {
   const { user, logout, token } = useAuth();
@@ -30,6 +31,11 @@ export default function HomeScreen({ navigation }) {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
   // Location & Geofence State
+  const [officeConfig, setOfficeConfig] = useState({
+    lat: DEFAULT_OFFICE_LAT,
+    lon: DEFAULT_OFFICE_LON,
+    radius: DEFAULT_GEOFENCE_RADIUS,
+  });
   const [location, setLocation] = useState(null);
   const [distance, setDistance] = useState(null);
   const [isInsideGeofence, setIsInsideGeofence] = useState(false);
@@ -67,22 +73,25 @@ export default function HomeScreen({ navigation }) {
   };
 
   // Acquire high-precision GPS coordinates from device hardware
-  const fetchCurrentLocation = async (overrideMode = demoMode) => {
+  const fetchCurrentLocation = async (overrideMode = demoMode, configOverride = officeConfig) => {
     setIsLocating(true);
+    const activeLat = configOverride.lat;
+    const activeLon = configOverride.lon;
+    const activeRadius = configOverride.radius;
     try {
-      if (overrideMode === 'mock_inside') {
-        const mockCoords = { latitude: 23.002220, longitude: 72.455770 }; // ~1.5m from SBS center
+      if (ENABLE_DEMO_GPS && overrideMode === 'mock_inside') {
+        const mockCoords = { latitude: activeLat + 0.000003, longitude: activeLon + 0.000007 };
         setLocation(mockCoords);
-        const d = calculateHaversine(mockCoords.latitude, mockCoords.longitude, OFFICE_LAT, OFFICE_LON);
+        const d = calculateHaversine(mockCoords.latitude, mockCoords.longitude, activeLat, activeLon);
         setDistance(d);
-        setIsInsideGeofence(d <= GEOFENCE_RADIUS);
+        setIsInsideGeofence(d <= activeRadius);
         return mockCoords;
-      } else if (overrideMode === 'mock_outside') {
-        const mockCoords = { latitude: 23.020000, longitude: 72.490000 }; // ~3.8 km away
+      } else if (ENABLE_DEMO_GPS && overrideMode === 'mock_outside') {
+        const mockCoords = { latitude: activeLat + 0.02, longitude: activeLon + 0.03 };
         setLocation(mockCoords);
-        const d = calculateHaversine(mockCoords.latitude, mockCoords.longitude, OFFICE_LAT, OFFICE_LON);
+        const d = calculateHaversine(mockCoords.latitude, mockCoords.longitude, activeLat, activeLon);
         setDistance(d);
-        setIsInsideGeofence(d <= GEOFENCE_RADIUS);
+        setIsInsideGeofence(d <= activeRadius);
         return mockCoords;
       }
 
@@ -107,9 +116,9 @@ export default function HomeScreen({ navigation }) {
       };
 
       setLocation(coords);
-      const d = calculateHaversine(coords.latitude, coords.longitude, OFFICE_LAT, OFFICE_LON);
+      const d = calculateHaversine(coords.latitude, coords.longitude, activeLat, activeLon);
       setDistance(d);
-      setIsInsideGeofence(d <= GEOFENCE_RADIUS);
+      setIsInsideGeofence(d <= activeRadius);
       return coords;
     } catch (err) {
       setStatusBanner({
@@ -122,9 +131,30 @@ export default function HomeScreen({ navigation }) {
     }
   };
 
-  // Initial GPS sync on component mount
+  // Initial system geofence & GPS sync on component mount
   useEffect(() => {
-    fetchCurrentLocation('real');
+    let mounted = true;
+    const init = async () => {
+      let activeCfg = officeConfig;
+      try {
+        const sysCfg = await api.getSystemConfig();
+        if (mounted && sysCfg?.office_latitude != null && sysCfg?.office_longitude != null) {
+          activeCfg = {
+            lat: Number(sysCfg.office_latitude),
+            lon: Number(sysCfg.office_longitude),
+            radius: Number(sysCfg.allowed_radius_meters || DEFAULT_GEOFENCE_RADIUS),
+          };
+          setOfficeConfig(activeCfg);
+        }
+      } catch {
+        // Use default coordinates if offline
+      }
+      if (mounted) {
+        fetchCurrentLocation('real', activeCfg);
+      }
+    };
+    init();
+    return () => { mounted = false; };
   }, []);
 
   // SIMULTANEOUS TRIGGER: Start acquiring high-precision GPS AND open Camera Viewfinder concurrently
@@ -378,7 +408,8 @@ export default function HomeScreen({ navigation }) {
         </View>
       )}
 
-      {/* VIVA DEMO COORDINATE TOGGLE */}
+      {/* VIVA DEMO COORDINATE TOGGLE (disabled in production unless EXPO_PUBLIC_ENABLE_DEMO_GPS=true) */}
+      {ENABLE_DEMO_GPS && (
       <View style={styles.demoCard}>
         <View style={styles.demoHeader}>
           <Text style={styles.demoTitle}>🎯 Viva Demo GPS Simulator</Text>
@@ -420,6 +451,7 @@ export default function HomeScreen({ navigation }) {
           </TouchableOpacity>
         </View>
       </View>
+      )}
 
       {/* GPS Geofence Perimeter Card */}
       <View style={styles.card}>
@@ -448,7 +480,7 @@ export default function HomeScreen({ navigation }) {
           </View>
 
           <Text style={styles.distanceText}>
-            Distance to HQ: <Text style={styles.highlight}>{distance !== null ? `${distance} m` : 'Acquiring...'}</Text> (Max allowed: {GEOFENCE_RADIUS}m)
+            Distance to HQ: <Text style={styles.highlight}>{distance !== null ? `${distance} m` : 'Acquiring...'}</Text> (Max allowed: {officeConfig.radius}m)
           </Text>
         </View>
 
@@ -458,7 +490,7 @@ export default function HomeScreen({ navigation }) {
               Lat: {location.latitude.toFixed(6)} | Lon: {location.longitude.toFixed(6)}
             </Text>
             <Text style={styles.officeCoordsText}>
-              HQ Target: {OFFICE_LAT} N, {OFFICE_LON} E (SBS Shanti Business School, Shela, Ahmedabad)
+              HQ Target: {officeConfig.lat} N, {officeConfig.lon} E
             </Text>
           </View>
         )}

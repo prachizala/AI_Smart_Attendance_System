@@ -30,16 +30,10 @@ export default function PayrollPage({ payrolls, onReload }) {
   const handleViewPayslip = async (payrollId) => {
     setLoadingPayslipId(payrollId);
     try {
-      const res = await fetch(`/api/reports/payroll/payslip-data/${payrollId}`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('admin_token') || ''}`
-        }
-      });
-      if (!res.ok) throw new Error('Failed to load payslip data');
-      const data = await res.json();
+      const data = await adminApi.getPayslipData(payrollId);
       setSelectedPayslip(data);
     } catch (err) {
-      alert('Could not open payslip: ' + err.message);
+      alert('Could not open payslip: ' + (err.response?.data?.detail || err.message));
     } finally {
       setLoadingPayslipId(null);
     }

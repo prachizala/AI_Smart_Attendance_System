@@ -96,62 +96,108 @@ export const adminApi = {
     return res.data;
   },
 
+  // System Config
+  getSystemConfig: async () => {
+    const res = await adminClient.get('/api/system/config');
+    return res.data;
+  },
+
   // Employees
   getEmployees: async () => {
-    const res = await adminClient.get('/api/employees');
+    const res = await adminClient.get('/api/auth/users');
     return res.data;
   },
   createEmployee: async (data) => {
-    const res = await adminClient.post('/api/employees', data);
+    const res = await adminClient.post('/api/auth/register', data);
+    return res.data;
+  },
+  bulkCreateEmployees: async (users) => {
+    const res = await adminClient.post('/api/auth/bulk-register', { users });
+    return res.data;
+  },
+  resetUserPassword: async (userId, newPassword) => {
+    const res = await adminClient.put(`/api/auth/users/${userId}/password`, {
+      new_password: newPassword,
+    });
+    return res.data;
+  },
+  updateUserStatus: async (userId, isActive) => {
+    const res = await adminClient.put(`/api/auth/users/${userId}/status`, {
+      is_active: isActive,
+    });
     return res.data;
   },
 
   // Attendance
+  getStats: async () => {
+    const res = await adminClient.get('/api/attendance/stats');
+    return res.data;
+  },
   getTodayStats: async () => {
-    const res = await adminClient.get('/api/attendance/today-stats');
+    const res = await adminClient.get('/api/attendance/stats');
     return res.data;
   },
-  getAttendanceLogs: async (date = null) => {
-    const url = date ? `/api/attendance/logs?date=${date}` : '/api/attendance/logs';
-    const res = await adminClient.get(url);
+  getTodayAttendance: async () => {
+    const res = await adminClient.get('/api/admin/attendance/today');
     return res.data;
   },
-  getMonthlySummary: async (month = null, year = null) => {
-    let url = '/api/attendance/monthly-summary';
-    const params = [];
-    if (month) params.push(`month=${month}`);
-    if (year) params.push(`year=${year}`);
-    if (params.length > 0) url += `?${params.join('&')}`;
-    const res = await adminClient.get(url);
+  getAttendanceLogs: async () => {
+    const res = await adminClient.get('/api/admin/attendance/today');
     return res.data;
+  },
+  getWeeklyReport: async (startDate = null, endDate = null) => {
+    const params = {};
+    if (startDate) params.start_date = startDate;
+    if (endDate) params.end_date = endDate;
+    const res = await adminClient.get('/api/reports/attendance/weekly', { params });
+    return res.data;
+  },
+  downloadAttendanceCsv: async (startDate = null, endDate = null) => {
+    const params = {};
+    if (startDate) params.start_date = startDate;
+    if (endDate) params.end_date = endDate;
+    const res = await adminClient.get('/api/reports/attendance/csv', {
+      params,
+      responseType: 'blob',
+    });
+    const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const label = startDate && endDate ? `${startDate}_to_${endDate}` : 'weekly_report';
+    link.setAttribute('download', `attendance_report_${label}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
   },
 
   // Leaves
-  getLeaves: async (status = null) => {
-    const url = status ? `/api/leaves?status=${status}` : '/api/leaves';
-    const res = await adminClient.get(url);
+  getLeaves: async () => {
+    const res = await adminClient.get('/api/leaves/all');
     return res.data;
   },
   reviewLeave: async (leaveId, status, rejectionReason = null) => {
-    const res = await adminClient.put(`/api/leaves/${leaveId}/review`, {
-      status,
-      rejection_reason: rejectionReason,
+    const res = await adminClient.put(`/api/leaves/${leaveId}/review`, null, {
+      params: {
+        status_update: status,
+        remarks: rejectionReason || undefined,
+      },
     });
     return res.data;
   },
 
   // Payroll
-  getPayrollSummary: async (month = null, year = null) => {
-    let url = '/api/payroll/summary';
-    const params = [];
-    if (month) params.push(`month=${month}`);
-    if (year) params.push(`year=${year}`);
-    if (params.length > 0) url += `?${params.join('&')}`;
-    const res = await adminClient.get(url);
+  getPayrolls: async () => {
+    const res = await adminClient.get('/api/payroll/all');
     return res.data;
   },
-  processPayroll: async (data) => {
-    const res = await adminClient.post('/api/payroll/process', data);
+  generatePayroll: async (month, year) => {
+    const res = await adminClient.post('/api/payroll/generate', { month, year });
+    return res.data;
+  },
+  getPayslipData: async (payrollId) => {
+    const res = await adminClient.get(`/api/reports/payroll/payslip-data/${payrollId}`);
     return res.data;
   },
 

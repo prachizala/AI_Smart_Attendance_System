@@ -35,6 +35,12 @@ export const setCustomBaseUrl = (url) => {
 };
 
 export const api = {
+  // System Config
+  getSystemConfig: async () => {
+    const res = await apiClient.get('/api/system/config');
+    return res.data;
+  },
+
   // Auth
   login: async (identifier, password) => {
     const res = await apiClient.post('/api/auth/login', { identifier, password });

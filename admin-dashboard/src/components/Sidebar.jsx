@@ -8,7 +8,8 @@ import {
   ChevronRight, 
   X,
   Sparkles,
-  ShieldAlert
+  ShieldAlert,
+  FileSpreadsheet
 } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { useLanguage } from '../context/LanguageContext';
@@ -25,6 +26,7 @@ export default function Sidebar({
 
   const navItems = [
     { id: 'dashboard', label: t('navDashboard'), icon: LayoutDashboard, badge: null },
+    { id: 'weekly-reports', label: 'Weekly Reports', icon: FileSpreadsheet, badge: null },
     { id: 'employees', label: t('navEmployees'), icon: Users, badge: null },
     { id: 'leaves', label: t('navLeaves'), icon: CalendarOff, badge: null },
     { id: 'payroll', label: t('navPayroll'), icon: CreditCard, badge: null },

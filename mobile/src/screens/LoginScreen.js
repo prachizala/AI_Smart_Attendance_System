@@ -38,7 +38,7 @@ export default function LoginScreen() {
   const { colors, isDark, toggleTheme } = useTheme();
   const { t } = useLanguage();
 
-  const [identifier, setIdentifier] = useState('EMP001');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [serverUrl, setServerUrl] = useState(DEFAULT_API_BASE_URL);
   const [error, setError] = useState('');
@@ -323,10 +323,10 @@ export default function LoginScreen() {
           {/* Footer Context */}
           <View style={styles.footer}>
             <Text style={styles.footerNote}>
-              Standard Demo Account: EMP001
+              Sign in with your registered Email ID and Password
             </Text>
             <Text style={styles.footerAcademic}>
-              AI Smart Attendance • Shanti Business School HQ
+              AI Smart Attendance • Live Workforce Portal
             </Text>
           </View>
         </View>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import adminClient from './api/adminClient';
+import adminClient, { adminApi } from './api/adminClient';
 import {
   Users,
   UserCheck,
@@ -16,7 +16,8 @@ import {
   Shield,
   TrendingUp,
   Sparkles,
-  ArrowUpRight
+  ArrowUpRight,
+  Download
 } from 'lucide-react';
 import WeeklyAttendanceChart from './components/WeeklyAttendanceChart';
 import GeofenceMap from './components/GeofenceMap';
@@ -25,6 +26,12 @@ export default function AdminDashboard() {
   // State for Attendance & Leaves
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [pendingLeaves, setPendingLeaves] = useState([]);
+  const [weeklyBreakdown, setWeeklyBreakdown] = useState([]);
+  const [geoConfig, setGeoConfig] = useState({
+    office_latitude: 23.002217,
+    office_longitude: 72.455763,
+    allowed_radius_meters: 100,
+  });
   const [stats, setStats] = useState({
     total: 0,
     present: 0,
@@ -92,13 +99,17 @@ export default function AdminDashboard() {
     else setIsLoading(true);
 
     try {
-      const [logs, leaves] = await Promise.all([
+      const [logs, leaves, weekly, sysConfig] = await Promise.all([
         fetchTodayAttendance(),
         fetchPendingLeaves(),
+        adminApi.getWeeklyReport().catch(() => null),
+        adminApi.getSystemConfig().catch(() => null),
       ]);
 
       setAttendanceLogs(logs);
       setPendingLeaves(leaves);
+      if (weekly?.daily_breakdown) setWeeklyBreakdown(weekly.daily_breakdown);
+      if (sysConfig?.office_latitude != null) setGeoConfig(sysConfig);
 
       // Compute dynamic stats
       const presentCount = logs.filter((l) => l.status === 'present').length;
@@ -213,6 +224,13 @@ export default function AdminDashboard() {
 
         <div className="flex items-center gap-3">
           <button
+            onClick={() => adminApi.downloadAttendanceCsv().catch((err) => triggerNotification('error', err.message))}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export Week CSV</span>
+          </button>
+          <button
             onClick={() => loadDashboardData(true)}
             disabled={isRefreshing}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 shadow-sm transition disabled:opacity-50"
@@ -319,13 +337,17 @@ export default function AdminDashboard() {
       </div>
 
       {/* Interactive Recharts Attendance Analytics Chart */}
-      <WeeklyAttendanceChart todayLogs={attendanceLogs} stats={stats} />
+      <WeeklyAttendanceChart
+        todayLogs={attendanceLogs}
+        stats={stats}
+        dailyBreakdown={weeklyBreakdown}
+      />
 
       {/* Visual Live Geofence Radar Telemetry Map */}
       <GeofenceMap 
-        officeLat={23.002217}
-        officeLon={72.455763}
-        radiusMeters={100}
+        officeLat={geoConfig.office_latitude}
+        officeLon={geoConfig.office_longitude}
+        radiusMeters={geoConfig.allowed_radius_meters}
         recentPunches={attendanceLogs.map((log, idx) => ({
           id: log.id || `rec-${idx}`,
           name: log.employee_name || 'Employee',
